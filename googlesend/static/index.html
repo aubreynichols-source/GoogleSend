@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoogleSend</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237c5cff'/%3E%3Cstop offset='1' stop-color='%2300d4ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M8 11l8 6 8-6M8 11h16v11H8z' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- Login -->
+<section id="login" class="login hidden">
+  <form class="login-card glass" id="loginForm">
+    <div class="logo big"><div class="logo-mark"></div><span>GoogleSend</span></div>
+    <p class="muted">Sign in to your sending console</p>
+    <label>Username<input name="user" autocomplete="username" value="admin" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary wide" type="submit"><span>Sign in</span></button>
+    <p class="err" id="loginErr"></p>
+  </form>
+</section>
+
+<!-- App -->
+<div id="app" class="shell hidden">
+  <aside class="side glass">
+    <div class="logo"><div class="logo-mark"></div><span>GoogleSend</span></div>
+    <nav id="nav">
+      <a href="#overview" data-r="overview"><i class="ic ic-grid"></i>Overview</a>
+      <a href="#inboxes" data-r="inboxes"><i class="ic ic-inbox"></i>Inboxes</a>
+      <a href="#campaigns" data-r="campaigns"><i class="ic ic-send"></i>Campaigns</a>
+      <a href="#activity" data-r="activity"><i class="ic ic-pulse"></i>Activity</a>
+      <a href="#suppression" data-r="suppression"><i class="ic ic-shield"></i>Do-not-email</a>
+      <a href="#settings" data-r="settings"><i class="ic ic-gear"></i>Settings</a>
+      <span class="nav-glow" id="navGlow"></span>
+    </nav>
+    <div class="side-foot">
+      <div class="engine" id="engine"><span class="pulse"></span><span id="engineText">Engine</span></div>
+      <a class="link small" href="/api/logout">Sign out</a>
+    </div>
+  </aside>
+  <main id="view" class="view"></main>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<div id="modal" class="modal hidden"><div class="modal-card glass" id="modalCard"></div></div>
+<script src="/app.js"></script>
+</body>
+</html>

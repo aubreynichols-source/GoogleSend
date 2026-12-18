@@ -113,6 +113,106 @@
     return z;
   }
 
+  function skeleton() {
+    const blk = (h_) => h("div", { class: "card glass sk", style: `height:${h_}px` });
+    return h("div", { class: "page" }, h("div", { class: "head" }, h("div", {}, h("div", { class: "sk-line", style: "width:220px;height:30px" }),
+      h("div", { class: "sk-line", style: "width:320px;margin-top:10px" }))),
+      h("div", { class: "grid g4" }, blk(130), blk(130), blk(130), blk(130), h("div", { class: "span2" }, blk(220)), h("div", { class: "span2" }, blk(220))));
+  }
+
+  // Minimal RFC-4180 CSV parser for previews (the server does the real import).
+  function parseCSV(text, limit = 6) {
+    text = text.replace(/^\ufeff/, "");
+    const first = text.split(/\r?\n/, 1)[0];
+    const delim = [",", ";", "\t"].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+    const rows = []; let row = [], cell = "", q = false, i = 0, total = 0;
+    for (; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+      if (ch === '"') q = true;
+      else if (ch === delim) { row.push(cell); cell = ""; }
+      else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        row.push(cell); cell = "";
+        if (row.some((c) => c.trim())) { total++; if (rows.length < limit) rows.push(row); }
+        row = [];
+      } else cell += ch;
+    }
+    row.push(cell); if (row.some((c) => c.trim())) { total++; if (rows.length < limit) rows.push(row); }
+    return { header: rows[0] || [], rows: rows.slice(1), count: Math.max(0, total - 1) };
+  }
+  const normKey = (k) => String(k).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const templateFields = (cfg) => {
+    const out = new Set();
+    const scan = (t) => (t || "").replace(/\{\s*([A-Za-z0-9_ ]+?)\s*(\|[^}]*)?\}/g, (m, k, fb) => { if (!fb) out.add(normKey(k)); return m; });
+    (cfg.steps || []).forEach((s) => { scan(s.subject); scan(s.body); }); scan(cfg.footer);
+    return [...out];
+  };
+
+  function confetti() {
+    const c = h("canvas", { class: "confetti" }); document.body.append(c);
+    const ctx = c.getContext("2d"), W = (c.width = innerWidth), H = (c.height = innerHeight);
+    const colors = ["#7c5cff", "#00d4ff", "#ff4fd8", "#2ee59d", "#ffffff"];
+    const ps = Array.from({ length: 160 }, () => ({ x: W / 2, y: H * 0.35, vx: (Math.random() - 0.5) * 16, vy: Math.random() * -14 - 4,
+      r: Math.random() * 6 + 3, c: colors[(Math.random() * colors.length) | 0], a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3 }));
+    let t = 0;
+    (function frame() {
+      ctx.clearRect(0, 0, W, H); t++;
+      ps.forEach((p) => { p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.globalAlpha = Math.max(0, 1 - t / 110);
+        ctx.fillStyle = p.c; ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); ctx.restore(); });
+      t < 110 ? requestAnimationFrame(frame) : c.remove();
+    })();
+  }
+
+  // Tilt + spotlight on cards
+  document.addEventListener("pointermove", (e) => {
+    const c = e.target.closest(".stat,.camp"); if (!c) return;
+    const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+    c.style.transform = `perspective(900px) rotateX(${(-y * 5).toFixed(2)}deg) rotateY(${(x * 6).toFixed(2)}deg) translateY(-3px)`;
+  });
+  document.addEventListener("pointerout", (e) => {
+    const c = e.target.closest(".stat,.camp"); if (c && !c.contains(e.relatedTarget)) c.style.transform = "";
+  });
+
+  // Command palette (Ctrl/Cmd + K)
+  async function palette() {
+    let camps = [];
+    try { camps = await api("campaigns"); } catch (_) {}
+    const items = [
+      ["Overview", "#overview"], ["Inboxes", "#inboxes"], ["Connect Google inbox", "/oauth/start"], ["Campaigns", "#campaigns"],
+      ["Activity", "#activity"], ["Do-not-email list", "#suppression"], ["Settings", "#settings"],
+      ...camps.map((c) => ["Campaign: " + c.name, "#campaign/" + encodeURIComponent(c.name)]),
+    ];
+    modal((card, close) => {
+      card.classList.add("palette");
+      const inp = h("input", { placeholder: "Jump to…", autocomplete: "off" });
+      const list = h("div", { class: "pal-list" });
+      let sel = 0, shown = items;
+      const go = (it) => { close(); if (it[1].startsWith("#")) location.hash = it[1].slice(1); else location.href = it[1]; };
+      const draw = () => {
+        const q = inp.value.toLowerCase();
+        shown = items.filter((it) => it[0].toLowerCase().includes(q)); sel = Math.min(sel, Math.max(0, shown.length - 1));
+        list.replaceChildren(...shown.map((it, i) => h("div", { class: "pal-item" + (i === sel ? " on" : ""), onclick: () => go(it) }, it[0])));
+      };
+      inp.addEventListener("input", () => { sel = 0; draw(); });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown") { sel = Math.min(shown.length - 1, sel + 1); draw(); e.preventDefault(); }
+        if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
+        if (e.key === "Enter" && shown[sel]) go(shown[sel]);
+        if (e.key === "Escape") close();
+      });
+      card.append(inp, list, h("div", { class: "muted small", style: "margin-top:10px" }, "↑ ↓ to move · Enter to open · Esc to close"));
+      draw();
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !$("#app").classList.contains("hidden")) { e.preventDefault(); palette(); }
+    if (e.key === "Escape") $("#modal").classList.add("hidden");
+  });
+
+  $("#palBtn").addEventListener("click", palette);
+
   // ---------- auth ----------
   function showLogin() {
     clearInterval(pollTimer);
@@ -147,8 +247,9 @@
     document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.r === navName));
     const on = $("#nav a.on"), glow = $("#navGlow");
     if (on) { glow.style.transform = `translateY(${on.offsetTop}px)`; glow.style.opacity = 1; }
-    try { view.replaceChildren(await routes[r.name](r)); window.scrollTo({ top: 0, behavior: "smooth" }); }
-    catch (e) { if (e.message !== "Please sign in") view.replaceChildren(page("Something went wrong", e.message)); }
+    const sk = setTimeout(() => view.replaceChildren(skeleton()), 140);
+    try { const el = await routes[r.name](r); clearTimeout(sk); view.replaceChildren(el); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    catch (e) { clearTimeout(sk); if (e.message !== "Please sign in") view.replaceChildren(page("Something went wrong", e.message)); }
   }
   window.addEventListener("hashchange", render);
 
@@ -164,8 +265,24 @@
 
   // ---------- Overview ----------
   async function overview() {
-    status = await api("status");
+    const [st0, camps] = await Promise.all([api("status"), api("campaigns")]);
+    status = st0;
     const s = status.stats;
+    const steps = [
+      ["Connect an inbox", s.inboxes_active > 0, "#inboxes"],
+      ["Create a campaign", camps.length > 0, "#campaigns"],
+      ["Import contacts", s.contacts > 0, camps[0] ? "#campaign/" + encodeURIComponent(camps[0].name) + "?tab=Contacts" : "#campaigns"],
+      ["Start sending", camps.some((c) => c.status === "running"), camps[0] ? "#campaign/" + encodeURIComponent(camps[0].name) : "#campaigns"],
+    ];
+    const done = steps.filter((x) => x[1]).length;
+    const onboarding = done < steps.length ? h("div", { class: "card glass onboard" }, h("div", { class: "spot" }),
+      h("div", { class: "row", style: "justify-content:space-between;margin-bottom:16px" },
+        h("div", {}, h("h3", { style: "margin:0;color:var(--text);font-size:15px" }, "Getting started"),
+          h("div", { class: "muted small", style: "margin-top:4px" }, `${done} of ${steps.length} done`)),
+        h("div", { class: "meter", style: "width:180px;margin:0" }, h("i", { style: `width:${(100 * done) / steps.length}%` }))),
+      h("div", { class: "stepper" }, steps.map(([label, ok, href], i) =>
+        h("a", { class: "st" + (ok ? " done" : i === done ? " next" : ""), href, style: `animation-delay:${i * 80}ms` },
+          h("span", { class: "st-dot" }, ok ? "✓" : String(i + 1)), h("span", {}, label))))) : null;
     const stat = (id, label, sub) => h("div", { class: "card glass stat" }, h("div", { class: "spot" }), h("h3", {}, label),
       h("div", { class: "num", id }, "0"), h("div", { class: "sub", id: id + "Sub" }, sub || ""));
     const cap = h("div", { class: "card glass span2" }, h("div", { class: "spot" }),
@@ -177,6 +294,7 @@
     const feed = h("div", { class: "card glass span2" }, h("h3", {}, "Live engine log"), h("div", { class: "feed", id: "feed" }));
     const el = page("Overview", "Your sending engine at a glance.",
       [h("a", { class: "btn", href: "#inboxes" }, "Add inbox"), h("a", { class: "btn primary", href: "#campaigns" }, h("span", {}, "New campaign"))],
+      onboarding,
       h("div", { class: "grid g4 stagger" },
         stat("stSent", "Sent (24h)"), stat("stQueued", "Queued contacts"), stat("stReplied", "Replies"), stat("stInboxes", "Active inboxes"),
         cap, h("div", { class: "card glass span2 stat" }, h("div", { class: "spot" }), h("h3", {}, "Health"),
@@ -327,7 +445,7 @@
     const startBtn = h("button", { class: "btn " + (running ? "" : "primary"), onclick: (e) => busy(e.currentTarget, async () => {
       if (!running) await save(true);
       await api(`campaigns/${encodeURIComponent(c.name)}/${running ? "pause" : "start"}`, { method: "POST" });
-      toast(running ? "Paused" : "Campaign is live"); render(); }) }, h("span", {}, running ? "Pause" : "Start sending"));
+      toast(running ? "Paused" : "Campaign is live"); if (!running) confetti(); render(); }) }, h("span", {}, running ? "Pause" : "Start sending"));
     const s = c.summary;
 
     function draw() {
@@ -342,12 +460,29 @@
       const refresh = () => { clearTimeout(t); t = setTimeout(async () => {
         try {
           const p = await api(`campaigns/${encodeURIComponent(c.name)}/preview`, { body: { config: cfg } });
+          if (!chips.dataset.done) { chips.dataset.done = 1; drawChips(p.fields); }
           const st = p.steps[Math.min(prevStep, p.steps.length - 1)];
           prev.replaceChildren(...(st.error ? [h("div", { class: "subj", style: "color:#c0264b" }, st.error)]
             : [h("div", { class: "subj" }, st.subject), st.body]));
         } catch (e) { prev.replaceChildren(h("div", { class: "subj", style: "color:#c0264b" }, e.message)); }
       }, 250); };
       const list = h("div", { class: "steps" });
+      let lastField = null;
+      const chips = h("div", { class: "chips" });
+      const insert = (tok) => {
+        const f = lastField || list.querySelector("textarea");
+        if (!f) return;
+        const a = f.selectionStart ?? f.value.length, b = f.selectionEnd ?? a;
+        f.value = f.value.slice(0, a) + tok + f.value.slice(b);
+        f.focus(); f.setSelectionRange(a + tok.length, a + tok.length);
+        f.dispatchEvent(new Event("input"));
+        f.classList.remove("flash"); void f.offsetWidth; f.classList.add("flash");
+      };
+      const drawChips = (fields) => chips.replaceChildren(h("span", { class: "muted small", style: "margin-right:4px" }, "Insert:"),
+        ...[...new Set(["first_name", "company", ...Object.keys(fields || {})])].filter((k) => k !== "email").slice(0, 12).map((k, i) =>
+          h("button", { class: "chip btnchip", type: "button", style: `animation-delay:${i * 30}ms`,
+            onmousedown: (e) => e.preventDefault(), onclick: () => insert(k === "first_name" ? "{first_name|there}" : `{${k}}`) }, "{" + k + "}")));
+      drawChips();
       const drawSteps = () => {
         list.replaceChildren();
         cfg.steps.forEach((st, i) => {
@@ -358,7 +493,7 @@
           subj.addEventListener("input", () => { st.subject = subj.value; prevStep = i; refresh(); });
           bodyEl.addEventListener("input", () => { st.body = bodyEl.value; prevStep = i; refresh(); });
           delay.addEventListener("input", () => { st.delay_days = Number(delay.value); });
-          [subj, bodyEl].forEach((x) => x.addEventListener("focus", () => { prevStep = i; refresh(); }));
+          [subj, bodyEl].forEach((x) => x.addEventListener("focus", () => { prevStep = i; lastField = x; refresh(); }));
           list.append(h("div", { class: "step", style: `animation-delay:${i * 60}ms` }, h("span", { class: "tag" }, i ? `Follow-up ${i}` : "First email"),
             h("div", { class: "step-grid" }, h("label", {}, "Subject", subj), h("label", {}, i ? "Days after previous" : "Send", i ? delay : h("input", { value: "Immediately", disabled: true }))),
             h("label", { style: "margin-top:12px" }, "Body", bodyEl),
@@ -370,7 +505,7 @@
       const footer = h("textarea", { style: "min-height:80px", placeholder: "Acme Inc · 123 Main St, City, ST · Reply \"stop\" and we won't email you again." }, cfg.footer || "");
       footer.addEventListener("input", () => { cfg.footer = footer.value; refresh(); });
       return h("div", { class: "grid g2", style: "align-items:start" },
-        h("div", { class: "stagger" }, list,
+        h("div", { class: "stagger" }, h("div", { class: "card glass chipbar" }, chips), list,
           h("div", { class: "row", style: "margin-top:14px" },
             h("button", { class: "btn", onclick: () => { cfg.steps.push({ subject: "", body: "", delay_days: 3 }); drawSteps(); } }, "+ Add follow-up"),
             h("button", { class: "btn primary", onclick: (e) => busy(e.currentTarget, () => save()) }, h("span", {}, "Save sequence"))),
@@ -386,6 +521,7 @@
       const result = h("div", {});
       return h("div", { class: "stagger" },
         h("div", { class: "card glass" }, dropzone("Import contacts CSV", async (text, fname) => {
+          if (!(await previewCSV(text, fname, cfg))) return;
           const res = await api(`campaigns/${encodeURIComponent(c.name)}/import`, { body: { csv: text } });
           result.replaceChildren(h("div", { class: "row", style: "margin-top:14px" },
             h("span", { class: "pill ok" }, `${res.enrolled} queued`), h("span", { class: "pill info" }, `${res.duplicates} duplicates`),
@@ -433,6 +569,34 @@
     return page(c.name, `${fmt(s.total)} contacts · ${fmt(s.sent)} sent · ${fmt(s.replied || 0)} replies · ${s.reply_rate}% reply rate`,
       [h("span", { class: "pill " + c.status }, c.status), h("button", { class: "btn", onclick: () => testSendModal(cfg) }, "Send test"), startBtn],
       h("div", { style: "margin-bottom:18px" }, tabBar), body);
+  }
+
+  function previewCSV(text, fname, cfg) {
+    return new Promise((resolve) => {
+      const p = parseCSV(text);
+      const cols = p.header.map(normKey);
+      const emailIdx = cols.findIndex((k) => ["email", "email_address", "e_mail", "work_email"].includes(k));
+      const emailCol = emailIdx >= 0 ? emailIdx : cols.findIndex((k) => k.includes("email"));
+      const needed = templateFields(cfg).filter((f) => f !== "email");
+      const missing = needed.filter((f) => !cols.includes(f));
+      const close = modal((card, close) => {
+        card.classList.add("wide");
+        const finish = (v) => { close(); resolve(v); };
+        $("#modal").onclick = (e) => { if (e.target.id === "modal") finish(false); };
+        card.append(h("h2", {}, fname), h("p", { class: "muted" }, `${fmt(p.count)} rows · ${p.header.length} columns`),
+          h("div", { class: "chips", style: "margin:16px 0" }, p.header.map((col, i) =>
+            h("span", { class: "chip" + (i === emailCol ? " email" : needed.includes(cols[i]) ? " used" : ""), style: `animation-delay:${i * 40}ms` },
+              i === emailCol ? "✉ " + col : "{" + cols[i] + "}"))),
+          emailCol < 0 ? h("div", { class: "callout bad" }, "No email column found. Add a column named “email”.") : null,
+          missing.length ? h("div", { class: "callout warn" }, `Your template uses ${missing.map((m) => "{" + m + "}").join(", ")} but this CSV has no such column. Those contacts will be skipped unless you add a fallback like {${missing[0]}|there}.`) : null,
+          h("div", { class: "csv-wrap" }, h("table", { class: "table" },
+            h("thead", {}, h("tr", {}, p.header.map((x) => h("th", {}, x)))),
+            h("tbody", {}, p.rows.map((r, i) => h("tr", { style: `animation-delay:${120 + i * 60}ms` }, p.header.map((_, j) => h("td", {}, r[j] || ""))))))),
+          h("div", { class: "row", style: "justify-content:flex-end;margin-top:18px" },
+            h("button", { class: "btn ghost", onclick: () => finish(false) }, "Cancel"),
+            h("button", { class: "btn primary", disabled: emailCol < 0, onclick: () => finish(true) }, h("span", {}, `Import ${fmt(p.count)} contacts`))));
+      });
+    });
   }
 
   async function testSendModal(cfg) {
